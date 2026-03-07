@@ -34,3 +34,35 @@ app.use(
     credentials: true,
   })
 );
+
+// JWT Middleware
+// const   = async (req, res, next) => {
+//   const token = req?.headers?.authorization?.split(" ")[1];
+//   if (!token) return res.status(401).send({ message: "Unauthorized Access!" });
+
+//   try {
+//     const decoded = await admin.auth().verifyIdToken(token);
+//     req.tokenEmail = decoded.email;
+//     next();
+//   } catch (err) {
+//     console.error("Firebase verify error:", err);
+//     return res.status(401).send({ message: "Unauthorized Access!", err });
+//   }
+// };
+
+// MongoDB connection
+const client = new MongoClient(process.env.URI, {
+  serverApi: { version: ServerApiVersion.v1 },
+});
+
+async function run() {
+  try {
+    await client.connect();
+    const db = client.db("LuxePlan");
+    const usersCollection = db.collection("users");
+    const serviceCollection = db.collection("service");
+    const bookingsCollection = db.collection("bookings");
+    const paymentCollection = db.collection("payments");
+    const decoratorCollection = db.collection("decorator");
+
+    console.log("Connected to MongoDB!");
