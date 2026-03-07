@@ -1001,3 +1001,72 @@ async function run() {
     // NEW: Monthly Stats for Analytics Chart
     app.get(
       "/dashboard/admin/monthly-stats",
+
+      
+      async (req, res) => {
+        try {
+          // Aggregation to get monthly revenue and booking counts
+          // We'll use booking createdAt date for grouping
+          const pipeline = [
+            {
+              $project: {
+                createdAt: { $toDate: "$createdAt" }, // Ensure it's a date object
+                cost: 1,
+                paymentStatus: 1
+              }
+            },
+            {
+              $group: {
+                _id: {
+                  year: { $year: "$createdAt" },
+                  month: { $month: "$createdAt" }
+                },
+                totalBookings: { $sum: 1 },
+                revenue: {
+                  $sum: {
+                    $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$cost", 0]
+                  }
+                }
+              }
+            },
+            {
+              $sort: { "_id.year": 1, "_id.month": 1 }
+            },
+            { $limit: 12 } // Last 12 periods
+          ];
+
+          const result = await bookingsCollection.aggregate(pipeline).toArray();
+
+          // Format for frontend (e.g., "Jan 2024")
+          const formattedStats = result.map(item => {
+            const date = new Date(item._id.year, item._id.month - 1);
+            return {
+              name: date.toLocaleString('default', { month: 'short' }),
+              fullDate: `${item._id.year}-${item._id.month}`,
+              bookings: item.totalBookings,
+              revenue: item.revenue
+            };
+          });
+
+          res.send(formattedStats);
+
+        } catch (err) {
+          console.error("Monthly stats error:", err);
+          res.status(500).send({ error: "Failed to fetch monthly stats" });
+        }
+      }
+    );
+    // Decorator assigned projects
+    app.get(
+      "/dashboard/decorator/projects",
+
+
+      async (req, res) => {
+        const email = req.tokenEmail;
+        const projects = await bookingsCollection
+          .find({ decoratorEmail: email })
+          .sort({ date: 1 })
+          .toArray();
+        res.send(projects);
+      }
+    );
