@@ -163,3 +163,92 @@ async function run() {
       res.send({ role: user?.role || "client" });
     });
 
+        // ====== SERVICES ======
+
+    app.get("/services", async (req, res) => {
+      console.log("[GET /services] Hits");
+      const { search, category, minBudget, maxBudget, sort } = req.query;
+
+      const page = parseInt(req.query.page) || 1;
+      const size = parseInt(req.query.size) || 9;
+      const skip = (page - 1) * size;
+
+      const query = {};
+
+      if (search) {
+        query.service_name = { $regex: search, $options: "i" };
+      }
+
+      if (category && category !== "all") {
+        query.service_category = category;
+      }
+
+      if (minBudget || maxBudget) {
+        query.cost = {};
+        if (minBudget) query.cost.$gte = parseFloat(minBudget);
+        if (maxBudget) query.cost.$lte = parseFloat(maxBudget);
+      }
+
+      let sortOptions = {};
+      if (sort === "price_asc") sortOptions = { cost: 1 };
+      else if (sort === "price_desc") sortOptions = { cost: -1 };
+      else if (sort === "rating_desc") sortOptions = { ratings: -1 };
+      else sortOptions = { _id: -1 }; // Default: Newest
+
+      try {
+        const count = await serviceCollection.countDocuments(query);
+
+        const services = await serviceCollection
+          .find(query)
+          .sort(sortOptions)
+          .skip(skip)
+          .limit(size)
+          .toArray();
+
+        res.send({ services, count });
+      } catch (error) {
+        console.error("Error fetching services:", error);
+        res.status(500).send({ message: "Failed to fetch services" });
+      }
+    });
+
+    app.get("/services/top-rated", async (req, res) => {
+      const topServices = await serviceCollection
+        .find()
+        .sort({ ratings: -1 })
+        .limit(4)
+        .toArray();
+
+      res.send(topServices);
+    });
+
+    app.get("/service/:id", async (req, res) => {
+      const { id } = req.params;
+      const service = await serviceCollection.findOne({
+        _id: new ObjectId(id),
+      });
+      res.send(service);
+    });
+
+    app.post("/service", async (req, res) => {
+      const result = await serviceCollection.insertOne(req.body);
+      res.send(result);
+    });
+
+    app.put("/service/:id", async (req, res) => {
+      const { id } = req.params;
+      const updatedData = req.body;
+      const result = await serviceCollection.updateOne(
+        { _id: new ObjectId(id) },
+        { $set: updatedData }
+      );
+      res.send(result);
+    });
+
+    app.delete("/service/:id", async (req, res) => {
+      const { id } = req.params;
+      const result = await serviceCollection.deleteOne({
+        _id: new ObjectId(id),
+      });
+      res.send(result);
+    });
