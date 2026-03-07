@@ -16,3 +16,21 @@ if (missingEnv.length > 0) {
   console.error(`ERROR: Missing required environment variables: ${missingEnv.join(", ")}`);
   process.exit(1);
 }
+// Firebase Admin setup
+// const decoded = Buffer.from(process.env.FB_SERVICE_KEY, "base64").toString(
+//   "utf-8"
+// );
+// const serviceAccount = JSON.parse(decoded);
+
+// admin.initializeApp({
+//   credential: admin.credential.cert(serviceAccount),
+// });
+
+// Middleware
+app.use(express.json());
+app.use(
+  cors({
+    origin: [process.env.DOMAIN_URL, "http://localhost:5173"],
+    credentials: true,
+  })
+);
