@@ -1070,3 +1070,28 @@ async function run() {
         res.send(projects);
       }
     );
+
+      // Decorator today's schedule
+    app.get(
+      "/dashboard/decorator/today",
+
+
+      async (req, res) => {
+        const email = req.tokenEmail;
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const tomorrow = new Date(today);
+        tomorrow.setDate(today.getDate() + 1);
+
+        const schedule = await bookingsCollection
+          .find({
+            decoratorEmail: email,
+            date: { $gte: today.toISOString(), $lt: tomorrow.toISOString() },
+            status: { $ne: "completed" },
+          })
+          .sort({ time: 1 })
+          .toArray();
+
+        res.send(schedule);
+      }
+    );
