@@ -995,3 +995,9 @@ async function run() {
         }
       }
     );
+
+
+    
+    // NEW: Monthly Stats for Analytics Chart
+    app.get(
+      "/dashboard/admin/monthly-stats",
