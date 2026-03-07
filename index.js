@@ -289,3 +289,117 @@ async function run() {
       booking.createdAt = new Date();
 
       const result = await bookingsCollection.insertOne(booking);
+
+         // Send SMS Notification
+      if (booking.userEmail) {
+        // Assuming we have a phone number in the user profile or booking data.
+        // For now, mocking with a placeholder or if booking has phone.
+        const phone = booking.phone || "01700000000";
+        await sendSMS(
+          phone,
+          `Dear ${booking.userName}, your booking for ${booking.service_name} on ${booking.date} at ${booking.time} is placed successfully!`
+        );
+      }
+
+      res.send(result);
+    });
+
+    app.get(
+      "/bookings/assigned",
+
+
+      async (req, res) => {
+        const { decoratorEmail, page, size } = req.query;
+
+        const pageNumber = parseInt(page) || 1;
+        const pageSize = parseInt(size) || 9;
+        const skip = (pageNumber - 1) * pageSize;
+
+        const query = {};
+        if (decoratorEmail) {
+          query.decoratorEmail = decoratorEmail;
+        } else {
+          // DECORATOR VIEW: Show if this decorator is in the list
+          // This assumes middleware sets req.decoratorId, otherwise fallback to email if logical
+          query = {
+            $or: [
+              { decoratorId: req.decoratorId || "undefined_legacy" },
+              { decoratorIds: { $in: [req.decoratorId] } }
+            ]
+          };
+          // Correction: The original code used query string "decoratorEmail" for filtering?
+          // Line 303 says `if (decoratorEmail) query.decoratorEmail = decoratorEmail`. 
+          // If this endpoint is used by the Decorator Dashboard to fetch THEIR projects, 
+          // they might be passing their email as query param.
+          // If so, we should also check the array for the email.
+
+          if (decoratorEmail) {
+            query = {
+              $or: [
+                { decoratorEmail: decoratorEmail },
+                { decoratorEmails: { $in: [decoratorEmail] } }
+              ]
+            };
+          }
+        }
+
+        query.status = { $nin: ["completed"] };
+
+        try {
+          const totalCount = await bookingsCollection.countDocuments(query);
+
+          const bookings = await bookingsCollection
+            .find(query)
+            .skip(skip)
+            .limit(pageSize)
+            .toArray();
+
+          res.send({
+            projects: bookings,
+            count: totalCount,
+          });
+        } catch (error) {
+          console.error("Error fetching assigned bookings:", error);
+          res
+            .status(500)
+            .send({ message: "Failed to fetch assigned projects." });
+        }
+      }
+    );
+
+    app.patch(
+      "/bookings/:id/assigned",
+
+
+      async (req, res) => {
+        const { id } = req.params;
+        const { status, decoratorId } = req.body;
+
+        const query = { _id: new ObjectId(id) };
+
+        const updatedDoc = {
+          $set: {
+            status,
+            decoratorId,
+          },
+        };
+
+        const result = await bookingsCollection.updateOne(query, updatedDoc);
+
+        const decoratorQuery = { _id: new ObjectId(decoratorId) };
+        let decoratorUpdatedDoc = null;
+
+        if (status === "planning") {
+          decoratorUpdatedDoc = { $set: { workStatus: "working" } };
+        }
+
+        if (status === "completed") {
+          decoratorUpdatedDoc = { $set: { workStatus: "available" } };
+        }
+
+        if (decoratorUpdatedDoc) {
+          await decoratorCollection.updateOne(
+            decoratorQuery,
+            decoratorUpdatedDoc
+          );
+        }
