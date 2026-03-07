@@ -1199,3 +1199,62 @@ async function run() {
         res.status(500).send({ message: "Failed to fetch activity stats" });
       }
     });
+
+    // user
+    app.get("/dashboard/user/bookings", async (req, res) => {
+      const email = req.tokenEmail;
+      const bookings = await bookingsCollection
+        .find({ userEmail: email })
+        .sort({ date: -1 })
+        .toArray();
+      res.send(bookings);
+    });
+
+    app.get("/dashboard/user/payments", async (req, res) => {
+      const email = req.tokenEmail;
+      const payments = await paymentCollection
+        .find({ customer_email: email })
+        .sort({ paidAt: -1 })
+        .toArray();
+      res.send(payments);
+    });
+
+    // NEW: User Monthly Spending Chart
+    app.get("/dashboard/user/monthly-spending", async (req, res) => {
+      try {
+        const email = req.tokenEmail;
+        const pipeline = [
+          { $match: { customer_email: email, paidAt: { $exists: true } } },
+          {
+            $project: {
+              paidAt: { $toDate: "$paidAt" },
+              amount: 1
+            }
+          },
+          {
+            $group: {
+              _id: {
+                year: { $year: "$paidAt" },
+                month: { $month: "$paidAt" }
+              },
+              spending: { $sum: "$amount" }
+            }
+          },
+          { $sort: { "_id.year": 1, "_id.month": 1 } },
+          { $limit: 12 }
+        ];
+
+        const result = await paymentCollection.aggregate(pipeline).toArray();
+        const formatted = result.map(item => {
+          const date = new Date(item._id.year, item._id.month - 1);
+          return {
+            name: date.toLocaleString('default', { month: 'short' }),
+            spending: item.spending
+          };
+        });
+        res.send(formatted);
+      } catch (err) {
+        console.error("User spending chart error:", err);
+        res.status(500).send({ error: "Failed to fetch spending data" });
+      }
+    });
