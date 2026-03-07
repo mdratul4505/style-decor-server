@@ -1095,3 +1095,107 @@ async function run() {
         res.send(schedule);
       }
     );
+
+
+     // Decorator earnings
+    app.get(
+      "/dashboard/decorator/earnings",
+
+
+      async (req, res) => {
+        const email = req.tokenEmail;
+        const pipeline = [
+          { $match: { decoratorEmail: email, paymentStatus: "paid" } },
+          { $group: { _id: null, totalEarnings: { $sum: "$cost" } } },
+        ];
+        const earnings = await bookingsCollection.aggregate(pipeline).toArray();
+        res.send(earnings[0] || { totalEarnings: 0 });
+      }
+    );
+
+    // NEW: Activity Stats for "Activity Overview" Widget
+    app.get("/dashboard/admin/activity-stats", async (req, res) => {
+      try {
+        const { range = '12w' } = req.query;
+        let dateFormat;
+        let limit;
+        const now = new Date();
+        let startDate = new Date();
+
+        // Configure aggregation based on range
+        if (range === '7d') {
+          dateFormat = "%Y-%m-%d"; // Daily
+          startDate.setDate(now.getDate() - 7);
+          limit = 7;
+        } else if (range === '12w') {
+          dateFormat = "%Y-W%U"; // Weekly
+          startDate.setDate(now.getDate() - (7 * 12));
+          limit = 12;
+        } else if (range === '12m') {
+          dateFormat = "%Y-%m"; // Monthly
+          startDate.setMonth(now.getMonth() - 12);
+          limit = 12;
+        } else {
+          // Default 12w
+          dateFormat = "%Y-W%U";
+          startDate.setDate(now.getDate() - (7 * 12));
+          limit = 12;
+        }
+
+        const pipeline = [
+          {
+            $match: {
+              createdAt: { $gte: startDate } // Filter by date range
+            }
+          },
+          {
+            $project: {
+              createdAt: { $toDate: "$createdAt" },
+              status: 1
+            }
+          },
+          {
+            $group: {
+              _id: { $dateToString: { format: dateFormat, date: "$createdAt" } },
+              bookings: { $sum: 1 }, // Total Jobs Posted
+              assigned: {
+                $sum: {
+                  $cond: [
+                    { $in: ["$status", ["assigned", "working", "completed"]] },
+                    1,
+                    0
+                  ]
+                }
+              }, // Tasks Accepted equivalent
+              completed: {
+                $sum: {
+                  $cond: [{ $eq: ["$status", "completed"] }, 1, 0]
+                }
+              } // Platform Activity equivalent
+            }
+          },
+          { $sort: { _id: 1 } }
+        ];
+
+        const result = await bookingsCollection.aggregate(pipeline).toArray();
+
+        // Fill in gaps? For simplicity, we send existing data points.
+        // In a production app, we would fill missing dates with 0.
+
+        // Calculate totals for the summary cards
+        const totals = result.reduce((acc, curr) => ({
+          bookings: acc.bookings + curr.bookings,
+          assigned: acc.assigned + curr.assigned,
+          completed: acc.completed + curr.completed
+        }), { bookings: 0, assigned: 0, completed: 0 });
+
+        res.send({
+          timeline: result,
+          totals
+        });
+
+      } catch (err) {
+        console.error("Activity Stats Error:", err);
+        res.status(500).send({ message: "Failed to fetch activity stats" });
+      }
+    });
