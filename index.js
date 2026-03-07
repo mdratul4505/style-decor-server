@@ -66,3 +66,62 @@ async function run() {
     const decoratorCollection = db.collection("decorator");
 
     console.log("Connected to MongoDB!");
+
+        // Role Middleware //
+    // const    = async (req, res, next) => {
+    //   const email = req.tokenEmail;
+    //   if (!email)
+    //     return res.status(401).send({ message: "Unauthorized Access!" });
+
+    //   const user = await usersCollection.findOne({ email });
+
+    //   if (user.role !== "admin") {
+    //     return res
+    //       .status(403)
+    //       .send({ message: "Admin only actions", role: user?.role });
+    //   }
+
+    //   next();
+    // };
+    // const     = async (req, res, next) => {
+    //   const email = req.tokenEmail;
+    //   if (!email)
+    //     return res.status(401).send({ message: "Unauthorized Access!" });
+
+    //   const user = await usersCollection.findOne({ email });
+
+    //   if (user.role !== "decorator") {
+    //     return res
+    //       .status(403)
+    //       .send({ message: "Decorators only actions", role: user?.role });
+    //   }
+
+    //   next();
+    // };
+
+    // ====== USERS ======
+
+    app.get("/users", async (req, res) => {
+      const adminEmail = req.tokenEmail;
+
+      const page = parseInt(req.query.page) || 1;
+      const size = parseInt(req.query.size) || 9;
+      const skip = (page - 1) * size;
+
+      const query = { email: { $ne: adminEmail } };
+
+      try {
+        const count = await usersCollection.countDocuments(query);
+
+        const users = await usersCollection
+          .find(query)
+          .skip(skip)
+          .limit(size)
+          .toArray();
+
+        res.send({ users, count });
+      } catch (error) {
+        console.error("Error fetching users:", error);
+        res.status(500).send({ message: "Failed to fetch users" });
+      }
+    });
