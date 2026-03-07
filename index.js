@@ -125,3 +125,41 @@ async function run() {
         res.status(500).send({ message: "Failed to fetch users" });
       }
     });
+
+        app.post("/users", async (req, res) => {
+      const userData = req.body;
+      const now = new Date().toISOString();
+      userData.createdAt = now;
+      userData.lastLogin = now;
+      userData.role = "client";
+
+      const query = { email: userData.email };
+      const alreadyExist = await usersCollection.findOne(query);
+
+      if (alreadyExist) {
+        const result = await usersCollection.updateOne(query, {
+          $set: { lastLogin: now },
+        });
+        return res.send(result);
+      }
+
+      const result = await usersCollection.insertOne(userData);
+      res.send(result);
+    });
+
+    app.patch("/users/:id", async (req, res) => {
+      const id = req.params.id;
+      const { role } = req.body;
+
+      const filter = { _id: new ObjectId(id) };
+      const update = { $set: { role: role } };
+
+      const result = await usersCollection.updateOne(filter, update);
+      res.send(result);
+    });
+
+    app.get("/user/role", async (req, res) => {
+      const user = await usersCollection.findOne({ email: req.tokenEmail });
+      res.send({ role: user?.role || "client" });
+    });
+
