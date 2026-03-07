@@ -750,3 +750,248 @@ async function run() {
       }
     });
 
+
+     // ====== AI RECOMMENDATION SYSTEM (Available for Admin) ======
+    app.post("/decorators/recommend", async (req, res) => {
+      try {
+        const { category, date } = req.body;
+
+        // 1. Find decorators with matching specialty
+        // 2. Filter by availability (status="available") (Simplistic Rule)
+        // 3. Sort by Rating (desc)
+
+        // Note: In a real system, we would check booking conflicts for the specific date.
+        // For now, we use the "workStatus" field and specialty matching.
+
+        let query = {
+          workStatus: "available",
+        };
+
+        if (category) {
+          // If category is provided, match specialty (case-insensitive regex)
+          query.specialty = { $regex: category, $options: "i" };
+        }
+
+        const recommended = await decoratorCollection
+          .find(query)
+          .sort({ rating: -1 }) // Highest rated first
+          .limit(3) // Top 3
+          .toArray();
+
+        res.send(recommended);
+      } catch (error) {
+        console.error("Recommendation Error:", error);
+        res.status(500).send({ message: "Failed to get recommendations" });
+      }
+    });
+
+    //  GET PAYMENTS
+
+    app.get("/payments", async (req, res) => {
+      const { email, page, size } = req.query; //
+
+      const pageNumber = parseInt(page) || 1;
+      const pageSize = parseInt(size) || 9;
+      const skip = (pageNumber - 1) * pageSize;
+
+      const query = { customer_email: email };
+
+      try {
+        const totalCount = await paymentCollection.countDocuments(query);
+
+        const payments = await paymentCollection
+          .find(query)
+          .sort({ paidAt: -1 })
+          .skip(skip)
+          .limit(pageSize)
+          .toArray();
+
+        res.send({
+          payments: payments,
+          count: totalCount,
+        });
+      } catch (error) {
+        console.error("Error fetching payment history:", error);
+        res.status(500).send({ message: "Failed to fetch payment history." });
+      }
+    });
+
+    //  DECORATOR
+    app.post("/decorator", async (req, res) => {
+      try {
+        const decorator = req.body;
+        const email = decorator.email;
+
+        decorator.status = "pending";
+        decorator.createdAt = new Date();
+
+        const alreadyExist = await decoratorCollection.findOne({ email });
+        console.log("alreadyExist:", alreadyExist);
+        if (alreadyExist) {
+          return res.status(409).json({ message: "Already Applied" });
+        }
+
+        const result = await decoratorCollection.insertOne(decorator);
+        res.status(201).json(result);
+      } catch (error) {
+        console.error("Error saving decorator:", error);
+        res.status(500).json({ message: "Internal Server Error" });
+      }
+    });
+
+    app.get("/decorators", async (req, res) => {
+      const { status, workStatus } = req.query;
+
+      const page = parseInt(req.query.page) || 1;
+      const size = parseInt(req.query.size) || 9;
+      const skip = (page - 1) * size;
+
+      const filter = {};
+
+      if (status) {
+        filter.status = status;
+      }
+
+      if (workStatus) {
+        const workStatusArray = workStatus.split(",");
+        filter.workStatus = { $in: workStatusArray };
+      }
+
+      try {
+        const count = await decoratorCollection.countDocuments(filter);
+
+        const decorators = await decoratorCollection
+          .find(filter)
+          .skip(skip)
+          .limit(size)
+          .toArray();
+
+        res.send({ decorators, count });
+      } catch (error) {
+        console.error("Error fetching decorators:", error);
+        res.status(500).send({ message: "Failed to fetch decorators" });
+      }
+    });
+
+    app.get("/decorators/top-rated", async (req, res) => {
+      const topDecorators = await decoratorCollection
+        .find()
+        .sort({ ratings: -1 })
+        .limit(4)
+        .toArray();
+
+      res.send(topDecorators);
+    });
+
+    app.get("/decorator/:id", async (req, res) => {
+      const id = req.params.id;
+
+      const objectId = new ObjectId(id);
+
+      const decorator = await decoratorCollection.findOne({ _id: objectId });
+
+      res.send(decorator);
+    });
+
+    app.patch(
+      "/decorators/:id",
+
+
+      async (req, res) => {
+        const { status } = req.body;
+        const id = req.params.id;
+
+        const query = { _id: new ObjectId(id) };
+        const updatedDoc = {
+          $set: { status: status, workStatus: "available" },
+        };
+
+        await decoratorCollection.updateOne(query, updatedDoc);
+
+        const updatedDecorator = await decoratorCollection.findOne(query);
+
+        if (status === "accepted" && updatedDecorator?.email) {
+          await usersCollection.updateOne(
+            { email: updatedDecorator.email },
+            { $set: { role: "decorator" } }
+          );
+        }
+
+        res.status(200).json(updatedDecorator);
+      }
+    );
+
+    // Get bookings count by status
+    app.get(
+      "/dashboard/admin/bookings-status",
+
+
+      async (req, res) => {
+        const pipeline = [
+          { $group: { _id: "$status", count: { $sum: 1 } } },
+          { $project: { status: "$_id", count: 1, _id: 0 } },
+        ];
+        const stats = await bookingsCollection.aggregate(pipeline).toArray();
+        res.send(stats);
+      }
+    );
+
+    // Get total revenue
+    app.get(
+      "/dashboard/admin/revenue",
+
+
+      async (req, res) => {
+        const pipeline = [
+          { $match: { paymentStatus: "paid" } },
+          { $group: { _id: null, totalRevenue: { $sum: "$amount" } } },
+        ];
+        const revenue = await paymentCollection.aggregate(pipeline).toArray();
+        res.send(revenue[0] || { totalRevenue: 0 });
+      }
+    );
+
+    // Services demand histogram
+    app.get(
+      "/dashboard/admin/services-demand",
+
+
+      async (req, res) => {
+        const pipeline = [
+          { $group: { _id: "$service_name", count: { $sum: 1 } } },
+          { $project: { service: "$_id", count: 1, _id: 0 } },
+        ];
+        const result = await bookingsCollection.aggregate(pipeline).toArray();
+        res.send(result);
+      }
+    );
+
+    // Get revenue by service
+    app.get(
+      "/dashboard/admin/revenue-by-service",
+
+
+      async (req, res) => {
+        try {
+          const pipeline = [
+            { $match: { paymentStatus: "paid" } },
+            {
+              $group: {
+                _id: "$service_name",
+                totalRevenue: { $sum: "$cost" },
+                count: { $sum: 1 },
+              },
+            },
+            {
+              $project: { service: "$_id", totalRevenue: 1, count: 1, _id: 0 },
+            },
+          ];
+
+          const result = await bookingsCollection.aggregate(pipeline).toArray();
+          res.send(result);
+        } catch (err) {
+          console.error("Revenue by service error:", err);
+          res.status(500).send({ error: "Failed to fetch revenue by service" });
+        }
+      }
+    );
