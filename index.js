@@ -1258,3 +1258,69 @@ async function run() {
         res.status(500).send({ error: "Failed to fetch spending data" });
       }
     });
+
+    // NEW: Decorator Monthly Earnings Chart
+    app.get("/dashboard/decorator/monthly-earnings", async (req, res) => {
+      try {
+        const email = req.tokenEmail;
+        // Use paid bookings to calculate earnings history
+        const pipeline = [
+          { $match: { decoratorEmail: email, paymentStatus: "paid" } },
+          {
+            $project: {
+              date: { $toDate: "$date" }, // Use scheduled date or createdAt
+              cost: 1
+            }
+          },
+          {
+            $group: {
+              _id: {
+                year: { $year: "$date" },
+                month: { $month: "$date" }
+              },
+              earnings: { $sum: "$cost" }
+            }
+          },
+          { $sort: { "_id.year": 1, "_id.month": 1 } },
+          { $limit: 12 }
+        ];
+
+        const result = await bookingsCollection.aggregate(pipeline).toArray();
+        const formatted = result.map(item => {
+          const date = new Date(item._id.year, item._id.month - 1);
+          return {
+            name: date.toLocaleString('default', { month: 'short' }),
+            earnings: item.earnings
+          };
+        });
+        res.send(formatted);
+      } catch (err) {
+        console.error("Decorator earnings chart error:", err);
+        res.status(500).send({ error: "Failed to fetch earnings history" });
+      }
+    });
+    // ====== ERROR HANDLING ======
+
+    // 404 Handler
+    app.all(/(.*)/, (req, res) => {
+      res.status(404).send({ message: "Route Not Found" });
+    });
+
+    // Global Error Handler
+    app.use((err, req, res, next) => {
+      console.error("Global Error:", err);
+      res.status(err.status || 500).send({
+        message: err.message || "Internal Server Error",
+        error: process.env.NODE_ENV === "development" ? err : {}
+      });
+    });
+
+  } catch (err) {
+    console.error("Server Startup Error:", err);
+  }
+}
+
+run();
+
+app.get("/", (req, res) => res.send("LuxePlan Backend Running!"));
+app.listen(port, () => console.log(`Server running on port ${port}`));
