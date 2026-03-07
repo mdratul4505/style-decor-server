@@ -507,3 +507,96 @@ async function run() {
       };
 
       const result = await bookingsCollection.updateOne(query, updatedDoc);
+
+       // Update workStatus for ALL assigned decorators
+      if (decoratorIds && decoratorIds.length > 0) {
+        const decoratorQuery = { _id: { $in: decoratorIds.map(id => new ObjectId(id)) } };
+        const decoratorUpdatedDoc = {
+          $set: {
+            workStatus: "working", // or "assigned"
+          },
+        };
+        await decoratorCollection.updateMany(decoratorQuery, decoratorUpdatedDoc);
+      }
+
+      res.send(result);
+    });
+
+    app.get("/bookings/today", async (req, res) => {
+      const { decoratorEmail, page, size } = req.query;
+      if (!decoratorEmail)
+        return res.status(400).send({ message: "Decorator email required" });
+
+      const pageNumber = parseInt(page) || 1;
+      const pageSize = parseInt(size) || 9;
+      const skip = (pageNumber - 1) * pageSize;
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0); // start of day
+      const tomorrow = new Date(today);
+      tomorrow.setDate(today.getDate() + 1); // start of next day
+
+      const query = {
+        decoratorEmail,
+        date: { $gte: today.toISOString(), $lt: tomorrow.toISOString() },
+        status: { $ne: "completed" },
+      };
+
+      try {
+        const totalCount = await bookingsCollection.countDocuments(query);
+
+        const projects = await bookingsCollection
+          .find(query)
+          .sort({ time: 1 })
+          .skip(skip)
+          .limit(pageSize)
+          .toArray();
+
+        res.send({
+          projects: projects,
+          count: totalCount,
+        });
+      } catch (error) {
+        console.error("Error fetching today's schedule:", error);
+        res.status(500).send({ message: "Failed to fetch today's schedule." });
+      }
+    });
+
+     // ====== STRIPE CHECKOUT ======
+    app.post("/create-checkout-session", async (req, res) => {
+      try {
+        const info = req.body;
+        const session = await stripe.checkout.sessions.create({
+          line_items: [
+            {
+              price_data: {
+                currency: "BDT",
+                product_data: { name: info.service_name },
+                unit_amount: parseInt(info.cost) * 100,
+              },
+              quantity: 1,
+            },
+          ],
+          customer_email: info.userEmail,
+          mode: "payment",
+          metadata: {
+            bookingId: info.bookingId,
+            serviceId: info.serviceId,
+            service_name: info.service_name,
+            email: info.userEmail,
+            date: info.date,
+            time: info.time,
+            location: info.location,
+            cost: info.cost,
+          },
+          success_url: `${process.env.DOMAIN_URL}/payment-success?session_id={CHECKOUT_SESSION_ID}`,
+          cancel_url: `${process.env.DOMAIN_URL}/service/${info.serviceId}`,
+        });
+
+        res.send({ url: session.url });
+      } catch (err) {
+        console.error("Stripe Session Error:", err);
+        res.status(500).send({ error: "Failed to create payment session" });
+      }
+    });
+
