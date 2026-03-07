@@ -252,3 +252,40 @@ async function run() {
       });
       res.send(result);
     });
+
+    // BOOKINGS
+    app.get("/bookings", async (req, res) => {
+      const { serviceId, date, email } = req.query;
+      const page = parseInt(req.query.page) || 1;
+      const size = parseInt(req.query.size) || 9;
+      const skip = (page - 1) * size;
+
+      const query = {};
+      if (serviceId) query.serviceId = serviceId;
+      if (date) query.date = date;
+      if (email) query.userEmail = email;
+
+      try {
+        const count = await bookingsCollection.countDocuments(query);
+
+        const bookings = await bookingsCollection
+          .find(query)
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(size)
+          .toArray();
+
+        res.send({ bookings, count });
+      } catch (error) {
+        console.error("Error fetching bookings:", error);
+        res.status(500).send({ message: "Failed to fetch bookings" });
+      }
+    });
+
+    app.post("/bookings", async (req, res) => {
+      const booking = req.body;
+      booking.status = "pending";
+      booking.paymentStatus = "unpaid";
+      booking.createdAt = new Date();
+
+      const result = await bookingsCollection.insertOne(booking);
