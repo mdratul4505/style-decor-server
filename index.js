@@ -403,3 +403,107 @@ async function run() {
             decoratorUpdatedDoc
           );
         }
+
+         // Send SMS on Status Change
+        if (status === "planning" || status === "completed") {
+          const bookingDoc = await bookingsCollection.findOne(query);
+          if (bookingDoc && bookingDoc.userEmail) {
+            const phone = bookingDoc.phone || "01700000000";
+            const msg = status === "planning"
+              ? `Good news! A decorator has been assigned to your project: ${bookingDoc.service_name}.`
+              : `Your project ${bookingDoc.service_name} is marked as COMPLETED! Thank you for choosing LuxePlan.`;
+
+            await sendSMS(phone, msg);
+          }
+        }
+
+        res.send({ success: true, result });
+      }
+    );
+
+    app.get("/booking/completed", async (req, res) => {
+      const { decoratorEmail, page, size } = req.query;
+
+      if (!decoratorEmail) {
+        return res.status(400).send({ message: "Decorator email required" });
+      }
+
+      const pageNumber = parseInt(page) || 1;
+      const pageSize = parseInt(size) || 9;
+      const skip = (pageNumber - 1) * pageSize;
+
+      const query = {
+        decoratorEmail,
+        status: "completed",
+      };
+
+      try {
+        const totalCount = await bookingsCollection.countDocuments(query);
+
+        const projects = await bookingsCollection
+          .find(query)
+          .sort({ date: -1 })
+          .skip(skip)
+          .limit(pageSize)
+          .toArray();
+
+        const allCompletedProjects = await bookingsCollection
+          .find(query)
+          .project({ cost: 1 })
+          .toArray();
+
+        const totalEarnings = allCompletedProjects.reduce(
+          (sum, project) => sum + project.cost,
+          0
+        );
+
+        res.send({
+          projects: projects,
+          count: totalCount,
+          totalEarnings: totalEarnings,
+        });
+      } catch (error) {
+        console.error("Error fetching completed projects:", error);
+        res.status(500).send({ message: "Failed to fetch earnings data." });
+      }
+    });
+
+    app.put("/bookings/:id", async (req, res) => {
+      const { id } = req.params;
+      const updatedData = req.body;
+      const result = await bookingsCollection.updateOne(
+        { _id: new ObjectId(id) },
+        { $set: updatedData }
+      );
+      res.send(result);
+    });
+
+    app.delete("/bookings/:id", async (req, res) => {
+      const { id } = req.params;
+      const result = await bookingsCollection.deleteOne({
+        _id: new ObjectId(id),
+      });
+      res.send(result);
+    });
+
+    // Assign Decorator (Admin Only) - Multi-Decorator Support
+    app.patch("/bookings/:id/assign", async (req, res) => {
+      const bookingId = req.params.id;
+      const { decoratorEmails, decoratorNames, decoratorIds } = req.body;
+      const query = { _id: new ObjectId(bookingId) };
+
+      const updatedDoc = {
+        $set: {
+          status: "assigned",
+          decoratorIds,
+          decoratorNames,
+          decoratorEmails,
+          // Legacy Compatibility
+          decoratorId: decoratorIds?.[0],
+          decoratorName: decoratorNames?.[0],
+          decoratorEmail: decoratorEmails?.[0],
+          assignedAt: new Date(),
+        },
+      };
+
+      const result = await bookingsCollection.updateOne(query, updatedDoc);
