@@ -15,9 +15,15 @@
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
+<<<<<<< HEAD
     "firebase-admin": "^14.2.0",
     "mongodb": "^7.0.0",
     "stripe": "^22.3.2"
+=======
+    "firebase-admin": "^13.7.0",
+    "mongodb": "^7.0.0",
+    "stripe": "^20.4.0"
+>>>>>>> d065159e8a27a65b44fee5bddc620fc94dda3711
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
